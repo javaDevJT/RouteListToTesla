@@ -8,6 +8,7 @@ on:
       - "Build and publish image"
       - "Cold image qualification"
       - "Manual storage runtime qualification (RouteListToTesla)"
+      - "Renovate verification"
     types: [completed]
 
 permissions:
