@@ -1,5 +1,7 @@
 # Documentation
 
+- [Acadia Court default state](acadia-state-locality-verification-2026-11-30.md): Washington/Michigan locality disambiguation, explicit-state preservation and extraction-cache refresh.
+
 - [Quarterback receipt registry identity](quarterback-receipt-registry-identity.md): GHCR-bound signatures, mock regression checks and the source-bound publication path.
 
 - [Numbered street verification](numbered-street-verification-2026-11-19.md): deployed v21 number-word equivalence, West Eleven Mile rooftop corroboration and qualified release receipts.
