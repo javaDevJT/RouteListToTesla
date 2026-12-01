@@ -37,6 +37,14 @@ No new paid Google lookup has been made at this source checkpoint. Case-specific
 lookup approval and actual provider results, if obtained, will remain separate
 from the extraction diagnosis. No Tesla command is part of validation.
 
+The first PR image scan rejected eight High/Critical findings in embedded
+Tomcat 11.0.27. The retained findings identify 11.0.29 as fixed; Apache's
+[Tomcat 11 security advisory](https://tomcat.apache.org/security-11.html) confirms
+that maintenance release contains the corresponding fixes. The existing
+`tomcat.version` override now selects 11.0.29 consistently for the embedded
+artifacts. The security gate remains unchanged; the corrected image must pass
+the gate before merge and production release.
+
 Release status at source commit: CI/publication and production deployment pending.
 Private evidence is under `output/private/acadia-triage-20261130/` in the original
 worktree; it preserves the supplied input hashes, baseline/focused/full test logs,
