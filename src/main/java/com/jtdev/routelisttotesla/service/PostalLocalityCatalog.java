@@ -57,6 +57,11 @@ final class PostalLocalityCatalog {
         return DEFAULT_CATALOG.recognizesLocality(city, state);
     }
 
+    /** Text/ZIP consistency only; this never establishes a street destination. */
+    static boolean recognizesLocalityInZip(String city, String state, String zip) {
+        return DEFAULT_CATALOG.recognizesLocalityInZip(city, state, zip);
+    }
+
     static boolean recognizesLocalityLine(String line, String defaultState) {
         return DEFAULT_CATALOG.recognizesLocalityLine(line, defaultState);
     }
@@ -226,6 +231,12 @@ final class PostalLocalityCatalog {
 
         boolean recognizesLocality(String city, String state) {
             return cityNames.contains(new CityState(normalize(city), normalize(state)));
+        }
+
+        boolean recognizesLocalityInZip(String city, String state, String zip) {
+            if (zip == null || !ZIP5.matcher(zip).matches()) return false;
+            List<Locality> matches = records.get(new LocalityKey(zip, normalize(city), normalize(state)));
+            return matches != null && matches.stream().anyMatch(value -> value.accuracy() >= 4);
         }
 
         boolean recognizesLocalityLine(String line, String defaultState) {

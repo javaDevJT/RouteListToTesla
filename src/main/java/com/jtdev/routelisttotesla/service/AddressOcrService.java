@@ -46,7 +46,7 @@ import java.util.regex.Pattern;
 
 @Service
 public class AddressOcrService {
-    public static final String EXTRACTION_VERSION = "ocr-consensus-v10";
+    public static final String EXTRACTION_VERSION = "ocr-consensus-v11";
 
     static final int MAX_IMAGE_BYTES = 12 * 1024 * 1024;
     static final long MAX_IMAGE_PIXELS = 20_000_000L;
@@ -64,7 +64,7 @@ public class AddressOcrService {
             "level\tpage_num\tblock_num\tpar_num\tline_num\tword_num\tleft\ttop\twidth\theight\tconf\ttext";
 
     private static final Pattern STATE_SUFFIX = Pattern.compile(
-            "(?i)(?:^|[,\\s])(?:AL|AK|AZ|AR|CA|CO|CT|DE|DC|FL|GA|HI|ID|IL|IN|IA|KS|KY|LA|ME|MD|MA|MI|MN|MS|MO|MT|NE|NV|NH|NJ|NM|NY|NC|ND|OH|OK|OR|PA|RI|SC|SD|TN|TX|UT|VT|VA|WA|WV|WI|WY|PR|GU|VI|AS|MP|ALABAMA|ALASKA|ARIZONA|ARKANSAS|CALIFORNIA|COLORADO|CONNECTICUT|DELAWARE|FLORIDA|GEORGIA|HAWAII|IDAHO|ILLINOIS|INDIANA|IOWA|KANSAS|KENTUCKY|LOUISIANA|MAINE|MARYLAND|MASSACHUSETTS|MICHIGAN|MINNESOTA|MISSISSIPPI|MISSOURI|MONTANA|NEBRASKA|NEVADA|NEW\\s+HAMPSHIRE|NEW\\s+JERSEY|NEW\\s+MEXICO|NEW\\s+YORK|NORTH\\s+CAROLINA|NORTH\\s+DAKOTA|OHIO|OKLAHOMA|OREGON|PENNSYLVANIA|RHODE\\s+ISLAND|SOUTH\\s+CAROLINA|SOUTH\\s+DAKOTA|TENNESSEE|TEXAS|UTAH|VERMONT|VIRGINIA|WASHINGTON|WEST\\s+VIRGINIA|WISCONSIN|WYOMING)(?:[,\\s]+\\d{5}(?:-\\d{4})?)?(?:[,\\s]+(?:USA|UNITED\\s+STATES))?\\s*$");
+            "(?i)(?:^|[,\\s])(AL|AK|AZ|AR|CA|CO|CT|DE|DC|FL|GA|HI|ID|IL|IN|IA|KS|KY|LA|ME|MD|MA|MI|MN|MS|MO|MT|NE|NV|NH|NJ|NM|NY|NC|ND|OH|OK|OR|PA|RI|SC|SD|TN|TX|UT|VT|VA|WA|WV|WI|WY|PR|GU|VI|AS|MP|ALABAMA|ALASKA|ARIZONA|ARKANSAS|CALIFORNIA|COLORADO|CONNECTICUT|DELAWARE|FLORIDA|GEORGIA|HAWAII|IDAHO|ILLINOIS|INDIANA|IOWA|KANSAS|KENTUCKY|LOUISIANA|MAINE|MARYLAND|MASSACHUSETTS|MICHIGAN|MINNESOTA|MISSISSIPPI|MISSOURI|MONTANA|NEBRASKA|NEVADA|NEW\\s+HAMPSHIRE|NEW\\s+JERSEY|NEW\\s+MEXICO|NEW\\s+YORK|NORTH\\s+CAROLINA|NORTH\\s+DAKOTA|OHIO|OKLAHOMA|OREGON|PENNSYLVANIA|RHODE\\s+ISLAND|SOUTH\\s+CAROLINA|SOUTH\\s+DAKOTA|TENNESSEE|TEXAS|UTAH|VERMONT|VIRGINIA|WASHINGTON|WEST\\s+VIRGINIA|WISCONSIN|WYOMING)(?:[,\\s]+(\\d{5}(?:-\\d{4})?))?(?:[,\\s]+(?:USA|UNITED\\s+STATES))?\\s*$");
     private static final Pattern ZIP_SUFFIX = Pattern.compile("\\b\\d{5}(?:-\\d{4})?\\s*$");
     private static final Pattern UNIT_LINE = Pattern.compile("(?i)^" + AddressExtractor.UNIT_LABELS + "\\s*#?\\s*[\\p{L}\\p{N}-]*\\s*$");
     private static final Pattern UNIT_MARKER_END = Pattern.compile("(?i)(?:^|\\s)" + AddressExtractor.UNIT_LABELS + "\\s*$");
@@ -396,10 +396,35 @@ public class AddressOcrService {
 
     static String withDefaultState(String address, String defaultState) {
         String state = defaultState == null ? "" : defaultState.trim().replaceAll("\\s+", " ");
-        if (state.isEmpty() || STATE_SUFFIX.matcher(address).find()) {
+        if (state.isEmpty()) {
+            return address;
+        }
+        var explicitState = STATE_SUFFIX.matcher(address);
+        if (explicitState.find()) {
+            String prefix = address.substring(0, explicitState.start(1)).stripTrailing();
+            // A lone city line can share a state's name (Washington, MI or Indiana, PA).
+            // Keep an actual city + state suffix authoritative; the catalog only
+            // disambiguates a known locality immediately after the street's comma.
+            if (prefix.endsWith(",")
+                    && hasOnlyStreetAndUnitSegments(prefix.substring(0, prefix.length() - 1))
+                    && PostalLocalityCatalog.recognizesLocality(explicitState.group(1), state)
+                    && (explicitState.group(2) == null
+                    || PostalLocalityCatalog.recognizesLocalityInZip(
+                            explicitState.group(1), state, explicitState.group(2).substring(0, 5)))) {
+                return address.substring(0, explicitState.end(1)) + ", " + state
+                        + address.substring(explicitState.end(1));
+            }
             return address;
         }
         return address + ", " + state;
+    }
+
+    private static boolean hasOnlyStreetAndUnitSegments(String prefix) {
+        String[] segments = prefix.split(",", -1);
+        for (int i = 1; i < segments.length; i++) {
+            if (!UNIT_LINE.matcher(segments[i].trim()).matches()) return false;
+        }
+        return true;
     }
 
     private static String validateImage(byte[] imageBytes) throws IOException {
