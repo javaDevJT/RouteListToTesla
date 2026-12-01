@@ -47,8 +47,11 @@ jobs:
       - name: Check out pull request source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 0
           ref: ${{ github.event.pull_request.head.sha }}
           persist-credentials: false
+      - name: Scan source for secrets with Gitleaks
+        uses: ./.github/actions/gitleaks
       - name: Test receipt and scan provenance
         run: |
           node -e "if (Number(process.versions.node.split('.')[0]) < 20) process.exit(1)"
@@ -122,8 +125,11 @@ jobs:
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 0
           persist-credentials: false
 
+      - name: Scan source for secrets with Gitleaks
+        uses: ./.github/actions/gitleaks
       - name: Test receipt and scan provenance
         run: |
           node -e "if (Number(process.versions.node.split('.')[0]) < 20) process.exit(1)"
