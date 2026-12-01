@@ -6,7 +6,13 @@ TAP-managed sign-in and stable-subject authorization replace independent Google 
 
 ### October 19 provider-corroborated recovery
 
-Current source extraction is `ocr-consensus-v10`; geocoding is `street-address-v21`.
+Current source extraction is `ocr-consensus-v11`; geocoding is `street-address-v22`.
+A known postal city that yields only area results can use one bounded state-constrained
+street discovery query. Its rooftop is only a proposal: the original city must match
+the result ZIP in the offline catalog near that point, then reverse lookup must
+corroborate the exact house/street, ZIP, place ID and point. User text is preserved;
+city centers and unrelated rooftops never become destinations. See
+[postal-city discovery](postal-city-discovery-2026-12-01.md).
 
 English number words and numerical forms may corroborate the same street name
 (`Eleven` / `11`, `Twenty First` / `21st`) beyond numbered mile roads. The

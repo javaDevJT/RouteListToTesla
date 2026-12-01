@@ -45,7 +45,7 @@ import java.util.regex.Pattern;
 
 @Service
 public class GeocodingClient {
-    public static final String GEOCODING_VERSION = "street-address-v21";
+    public static final String GEOCODING_VERSION = "street-address-v22";
 
     private static final Logger LOGGER = LoggerFactory.getLogger(GeocodingClient.class);
     private static final String CONFLICTING_UNIT = "\u0000";
@@ -292,6 +292,10 @@ public class GeocodingClient {
         Map<String, CandidateMatch> buildingMatches = new LinkedHashMap<>();
         for (LookupForm form : forms) {
             if (form.unitlessFallback() && !buildingMatches.isEmpty()) break;
+            // A city-only response can hide a street filed under a different
+            // postal city. Discovery remains within the supplied state and
+            // cannot itself establish a destination.
+            if (form.strategy().equals("postal_locality_discovery") && !state.areaResultSeen) continue;
             if (deadlineReached(stopDeadline, batchDeadline)) {
                 return outcome(candidate, null, LocationResolution.Status.DEFERRED, form.strategy(),
                         "deadline_exhausted", state, 5);
@@ -467,6 +471,14 @@ public class GeocodingClient {
                     boolean numberWordMatch = numberWordStreetMatches(expected.route(), match);
                     if (proof != null && proof.structure() != null) streetMatches |= numberWordMatch;
                     boolean cityMatches = lookupLocalityMatches(match, expected.localityHint());
+                    if (proof == null && form.strategy().equals("postal_locality_discovery")) {
+                        if (postalDiscoveryProposal(match, expected, candidate.text())) {
+                            if (hasSecondaryUnitEvidence(match)) unitConflict = true;
+                            else recoveryCandidates.putIfAbsent(match.path("place_id").asString("") + ":"
+                                    + match.path("geometry").path("location"), match);
+                        }
+                        continue;
+                    }
                     if (proof == null && !form.reverse()) {
                         InterpolatedStreetHint hint = interpolatedStreetEditingHint(match, expected, candidate.text(), cityMatches);
                         if (hint != null) {
@@ -1201,6 +1213,21 @@ public class GeocodingClient {
         return streetRoutesMatch(requested, String.join(" ", provider.subList(1, provider.size())));
     }
 
+    private static boolean postalDiscoveryProposal(JsonNode proposed, ExpectedAddress expected, String originalText) {
+        LocalityHint hint = expected.localityHint();
+        JsonNode point = proposed.path("geometry").path("location");
+        return expected.unit() == null && hint != null
+                && unambiguousStreet(proposed, expected.route())
+                && componentCount(proposed, "street_number") == 1
+                && componentCount(proposed, "administrative_area_level_1") == 1
+                && componentCount(proposed, "country") == 1
+                && localityMatches(proposed, new LocalityHint(null, hint.state(), hint.country()))
+                && proposed.path("geometry").path("location_type").asString("").equals("ROOFTOP")
+                && point.path("lat").isNumber() && point.path("lng").isNumber()
+                && proposed.path("place_id").asString("").matches("[A-Za-z0-9_-]{1,512}")
+                && postalProof(proposed, expected, originalText) != null;
+    }
+
     private static PostalProof postalProof(JsonNode proposed, ExpectedAddress expected, String originalText) {
         LocalityHint hint = expected.localityHint();
         if (hint == null || !"US".equals(hint.country())) return null;
@@ -1389,6 +1416,7 @@ public class GeocodingClient {
         }
 
         String components = structuredComponents(expected.localityHint());
+        LookupForm postalDiscovery = postalLocalityDiscoveryForm(expected);
         int reservedForms = (components == null ? 0 : 1) + (expected.unit() == null ? 0 : 1);
         for (String spelling : suffixQueryAlternatives(normalizedUnit, expected.route())) {
             if (forms.size() >= MAX_QUERY_FORMS_PER_STOP - reservedForms) break;
@@ -1397,6 +1425,8 @@ public class GeocodingClient {
         if (components != null) {
             addForm(forms, new LookupForm(withoutComplex, components, "structured_locality", false));
         }
+        // Keep every existing form ahead of discovery within the same cap.
+        if (postalDiscovery != null && forms.size() < MAX_QUERY_FORMS_PER_STOP) addForm(forms, postalDiscovery);
 
         if (expected.unit() != null) {
             String cleanedWithoutUnit = withoutSecondaryUnit(withoutComplex);
@@ -1405,6 +1435,16 @@ public class GeocodingClient {
             }
         }
         return List.copyOf(forms.values().stream().limit(MAX_QUERY_FORMS_PER_STOP).toList());
+    }
+
+    private static LookupForm postalLocalityDiscoveryForm(ExpectedAddress expected) {
+        LocalityHint hint = expected.localityHint();
+        if (expected.unit() != null || !hasStreetSuffix(expected.route()) || hint == null
+                || hint.city() == null || hint.state() == null || !"US".equals(hint.country())
+                || !US_STATE_CODES.contains(hint.state())
+                || !PostalLocalityCatalog.recognizesLocality(hint.city(), hint.state())) return null;
+        return new LookupForm(expected.houseNumber() + " " + expected.route(),
+                "administrative_area:" + hint.state() + "|country:US", "postal_locality_discovery", false);
     }
 
     private static List<String> suffixQueryAlternatives(String address, String route) {

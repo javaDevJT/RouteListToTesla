@@ -1,5 +1,6 @@
 # Documentation
 
+- [Postal-city discovery](postal-city-discovery-2026-12-01.md): bounded discovery when Google indexes a street under a different city, with ZIP evidence and reverse rooftop proof.
 - [Acadia Court default state](acadia-state-locality-verification-2026-11-30.md): Washington/Michigan locality disambiguation, explicit-state preservation and extraction-cache refresh.
 
 - [Quarterback receipt registry identity](quarterback-receipt-registry-identity.md): GHCR-bound signatures, mock regression checks and the source-bound publication path.
