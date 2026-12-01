@@ -67,5 +67,59 @@ class RevisionTests(unittest.TestCase):
         self.assertNotEqual(code, 0)
         self.assertIsNone(report)
 
+class ManualBypassTests(unittest.TestCase):
+    def publish(self, event='push', ref='refs/heads/main', bypass='false', gate=None):
+        with tempfile.TemporaryDirectory() as directory:
+            folder = Path(directory)
+            reports = folder / 'reports'
+            reports.mkdir()
+            digest = 'sha256:' + 'c' * 64
+            image = 'ghcr.io/javadevjt/routelisttotesla@' + digest
+            (reports / 'release-tags.txt').write_text('ghcr.io/javadevjt/routelisttotesla:test\n')
+            if gate is not None:
+                (reports / 'gate.txt').write_text('linux/amd64 ' + gate + '\n')
+                (reports / 'scanned-image.txt').write_text('registry:' + image + '\n')
+            binary = folder / 'docker'
+            binary.write_text('#!/bin/sh\nprintf "%s\\n" "$*" >> "$DOCKER_CALL_LOG"\n'
+                              'case "$*" in *"imagetools inspect"*) printf "%s\\n" "$EXPECTED_DIGEST";; esac\n')
+            binary.chmod(0o700)
+            calls = folder / 'calls'
+            environment = dict(os.environ, PATH=str(folder) + os.pathsep + os.environ['PATH'],
+                               DOCKER_CALL_LOG=str(calls), EXPECTED_DIGEST=digest,
+                               SECURITY_IMAGE=image, SECURITY_REPORT_DIRECTORY=str(reports),
+                               SECURITY_SCAN_BYPASS=bypass, GITHUB_EVENT_NAME=event,
+                               GITHUB_REF=ref, GITHUB_SHA=HEAD, GITHUB_RUN_ID='123', GITHUB_ACTOR='fixture')
+            result = subprocess.run(['/bin/bash', str(ROOT / '.github/actions/container-security/container-security.sh'),
+                                     'publish'], env=environment, capture_output=True, text=True, timeout=10)
+            return (result.returncode, calls.read_text() if calls.exists() else '',
+                    (reports / 'scan-bypass.txt').exists(),
+                    (reports / 'gate.txt').read_text() if (reports / 'gate.txt').exists() else None)
+
+    def test_default_still_requires_successful_scan(self):
+        for gate in [None, 'FAIL']:
+            code, calls, bypass_record, _ = self.publish(gate=gate)
+            self.assertNotEqual(code, 0)
+            self.assertEqual(calls, '')
+            self.assertFalse(bypass_record)
+        code, calls, bypass_record, _ = self.publish(gate='PASS')
+        self.assertEqual(code, 0)
+        self.assertIn('imagetools create', calls)
+        self.assertFalse(bypass_record)
+
+    def test_explicit_manual_main_bypass_preserves_failed_scan(self):
+        code, calls, bypass_record, gate = self.publish(event='workflow_dispatch', bypass='true', gate='FAIL')
+        self.assertEqual(code, 0)
+        self.assertIn('imagetools create', calls)
+        self.assertTrue(bypass_record)
+        self.assertEqual(gate, 'linux/amd64 FAIL\n')
+
+    def test_bypass_refuses_automatic_or_non_main_builds(self):
+        for event, ref in [('push', 'refs/heads/main'), ('schedule', 'refs/heads/main'),
+                           ('pull_request_target', 'refs/heads/main'), ('workflow_dispatch', 'refs/heads/other')]:
+            code, calls, bypass_record, _ = self.publish(event=event, ref=ref, bypass='true')
+            self.assertNotEqual(code, 0)
+            self.assertEqual(calls, '')
+            self.assertFalse(bypass_record)
+
 if __name__ == '__main__':
     unittest.main()

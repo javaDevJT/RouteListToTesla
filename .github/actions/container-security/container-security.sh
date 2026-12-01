@@ -2,7 +2,8 @@
 set -euo pipefail
 
 # prepare runs before Buildx; scan runs in the composite action; publish runs
-# only after the scan action succeeds. Credentials remain in Docker's config.
+# after a successful scan or an explicit manual-main bypass. Credentials remain
+# in Docker's config.
 case "${1:-}" in
   prepare)
     : "${SECURITY_REPORT_DIRECTORY:?}" "${SECURITY_PUBLISH:?}" "${GITHUB_OUTPUT:?}"
@@ -85,15 +86,24 @@ case "${1:-}" in
     [[ "$SECURITY_IMAGE" =~ ^ghcr\.io/[a-zA-Z0-9._/-]+@sha256:[a-f0-9]{64}$ ]] || {
       echo "Publication requires an immutable GHCR digest" >&2; exit 2;
     }
-    [[ -s "$SECURITY_REPORT_DIRECTORY/gate.txt" ]] || {
-      echo "Missing successful security gate evidence" >&2; exit 2;
-    }
-    if grep -q ' FAIL' "$SECURITY_REPORT_DIRECTORY/gate.txt"; then
-      echo "Failed security gate prevents release tagging" >&2; exit 2
+    if [[ "${SECURITY_SCAN_BYPASS:-false}" == true ]]; then
+      [[ "${GITHUB_EVENT_NAME:-}" == workflow_dispatch && "${GITHUB_REF:-}" == refs/heads/main ]] || {
+        echo "Security bypass is restricted to an explicitly requested manual main build" >&2; exit 2;
+      }
+      printf 'Security scan bypassed explicitly: source=%s run=%s actor=%s\n' \
+        "${GITHUB_SHA:?}" "${GITHUB_RUN_ID:?}" "${GITHUB_ACTOR:?}" \
+        | tee "$SECURITY_REPORT_DIRECTORY/scan-bypass.txt"
+    else
+      [[ -s "$SECURITY_REPORT_DIRECTORY/gate.txt" ]] || {
+        echo "Missing successful security gate evidence" >&2; exit 2;
+      }
+      if grep -q ' FAIL' "$SECURITY_REPORT_DIRECTORY/gate.txt"; then
+        echo "Failed security gate prevents release tagging" >&2; exit 2
+      fi
+      [[ "$(cat "$SECURITY_REPORT_DIRECTORY/scanned-image.txt")" == "registry:$SECURITY_IMAGE" ]] || {
+        echo "Gate evidence belongs to a different image" >&2; exit 2;
+      }
     fi
-    [[ "$(cat "$SECURITY_REPORT_DIRECTORY/scanned-image.txt")" == "registry:$SECURITY_IMAGE" ]] || {
-      echo "Gate evidence belongs to a different image" >&2; exit 2;
-    }
     args=(docker buildx imagetools create --prefer-index=false)
     while IFS= read -r tag; do
       [[ -z "$tag" ]] && continue

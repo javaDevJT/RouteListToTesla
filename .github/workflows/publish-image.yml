@@ -9,6 +9,12 @@ on:
   pull_request_target:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      bypass_security_scan:
+        description: Explicitly bypass the security scan for this manual main build
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -179,6 +185,7 @@ jobs:
             QB_SOURCE_COMMIT=${{ github.sha }}
           tags: ${{ steps.container_security_1.outputs.repository }}
       - name: Generate SBOM and enforce High/Critical vulnerability gate
+        if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.bypass_security_scan) }}
         uses: ./.github/actions/container-security
         with:
           image: registry:${{ steps.container_security_1.outputs.repository }}@${{ steps.container_build_1.outputs.digest }}
@@ -205,13 +212,15 @@ jobs:
           path: ${{ runner.temp }}/ci-storage-evidence.log
           if-no-files-found: error
           retention-days: 1
-      - name: Publish release tags only after the vulnerability gate passes
+      - name: Publish release tags after security gate or explicit manual bypass
         shell: bash
         env:
           SECURITY_IMAGE: ${{ steps.container_security_1.outputs.repository }}@${{ steps.container_build_1.outputs.digest }}
           SECURITY_REPORT_DIRECTORY: ${{ runner.temp }}/container-security/build-1
+          SECURITY_SCAN_BYPASS: ${{ github.event_name == 'workflow_dispatch' && inputs.bypass_security_scan && 'true' || 'false' }}
         run: bash .github/actions/container-security/container-security.sh publish
       - name: Emit portable build receipt marker
+        if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.bypass_security_scan) }}
         shell: bash
         env:
           SOURCE_SHA: ${{ github.sha }}
@@ -224,6 +233,13 @@ jobs:
           [[ "$IMAGE_DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]
           printf 'QB_BUILD_RECEIPT_V1 source_sha=%s run_id=%s run_attempt=%s digest=%s\n' \
             "$SOURCE_SHA" "$RUN_ID" "$RUN_ATTEMPT" "$IMAGE_DIGEST"
+      - name: Record explicit manual security scan bypass
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.bypass_security_scan }}
+        env:
+          IMAGE_DIGEST: ${{ steps.container_build_1.outputs.digest }}
+        run: |
+          printf 'OWNER_BUILD_RECEIPT scan=bypassed source=%s run_id=%s run_attempt=%s digest=%s actor=%s\n' \
+            "$GITHUB_SHA" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$IMAGE_DIGEST" "$GITHUB_ACTOR"
 
   cleanup-artifacts:
     name: Remove transient build artifacts

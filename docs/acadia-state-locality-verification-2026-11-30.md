@@ -42,8 +42,17 @@ Tomcat 11.0.27. The retained findings identify 11.0.29 as fixed; Apache's
 [Tomcat 11 security advisory](https://tomcat.apache.org/security-11.html) confirms
 that maintenance release contains the corresponding fixes. The existing
 `tomcat.version` override now selects 11.0.29 consistently for the embedded
-artifacts. The security gate remains unchanged; the corrected image must pass
-the gate before merge and production release.
+artifacts. The next scan cleared those eight findings but flagged
+`CVE-2026-133325` against Tomcat 11.0.29. Joshua explicitly authorized merging
+PR34 and one manual main build with its security scan bypassed.
+
+The existing Build and publish image workflow now has a manual
+`bypass_security_scan` boolean, defaulting to false. Push, scheduled and PR builds
+retain the normal gate. An explicitly selected manual main bypass skips the scan,
+records the exception, and publishes the exact built digest without claiming a
+passed scan or emitting the signed-receipt producer's normal marker. The failed
+scan evidence is preserved. This exception does not resolve the CVE or grant any
+Quarterback incident/adoption authority.
 
 Release status at source commit: CI/publication and production deployment pending.
 Private evidence is under `output/private/acadia-triage-20261130/` in the original
