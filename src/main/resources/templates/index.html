@@ -283,6 +283,26 @@
             return fetch(url, options);
         }
 
+        async function requestRouteJson(url, options, timeoutMs, action) {
+            const signal = AbortSignal.timeout(timeoutMs);
+            try {
+                const response = await apiFetch(url, { ...options, signal });
+                if (response.redirected || response.status === 401) {
+                    throw new Error('Your session expired. Sign in with TAP again.');
+                }
+                if (!response.ok) {
+                    if (url === '/route/cache/check' && response.status !== 403) return { cached: false };
+                    const problem = await response.json().catch(() => ({}));
+                    throw new Error(problem?.error || `HTTP ${response.status}: ${response.statusText}`);
+                }
+                return await response.json();
+            } catch (error) {
+                if (signal.aborted) throw new Error(`${action} timed out. Try again.`);
+                if (error instanceof SyntaxError) throw new Error(`${action} returned an unreadable response. Try again.`);
+                throw error;
+            }
+        }
+
         function manualCommandHoldStorageKey(vin) {
             return `${MANUAL_COMMAND_HOLD_PREFIX}${encodeURIComponent(vin)}`;
         }
@@ -451,12 +471,7 @@
             status.classList.add('hidden');
 
             try {
-                const response = await apiFetch('/route/vehicles');
-                if (!response.ok) {
-                    const error = await response.json().catch(() => ({}));
-                    throw new Error(error.error || `HTTP ${response.status}`);
-                }
-                const vehicles = await response.json();
+                const vehicles = await requestRouteJson('/route/vehicles', {}, 35_000, 'Loading Tesla vehicles');
                 if (!Array.isArray(vehicles)) throw new Error('Unexpected vehicle list response.');
 
                 availableVehicles = vehicles.filter(vehicle => vehicle && vehicle.vin);
@@ -696,12 +711,9 @@
                         const formData = new FormData();
                         formData.append('images', fileInfo.file, fileInfo.name);
                         formData.append('defaultState', defaultState);
-                        const response = await apiFetch('/route/places', { method: 'POST', body: formData });
-                        if (!response.ok) {
-                            const problem = await response.json().catch(() => ({}));
-                            throw new Error(problem.error || `HTTP ${response.status}: ${response.statusText}`);
-                        }
-                        results[index] = await response.json();
+                        // Allow time for upload and the response around the server's 85-second processing budget.
+                        results[index] = await requestRouteJson('/route/places', { method: 'POST', body: formData },
+                            120_000, 'Screenshot processing');
                     } catch (error) {
                         firstError = error;
                         return;
@@ -776,7 +788,7 @@
                 for (let fileInfo of selectedFiles) {
                     checkedCount++;
                     showStatus(`Checking saved results (${checkedCount} of ${selectedFiles.length})…`, 'loading', processStatus);
-                    const cacheResponse = await apiFetch('/route/cache/check', {
+                    const cacheResult = await requestRouteJson('/route/cache/check', {
                         method: 'POST',
                         headers: {
                             'Content-Type': 'application/json'
@@ -786,26 +798,18 @@
                             filename: fileInfo.name,
                             defaultState
                         })
-                    });
+                    }, 30_000, 'Checking saved results');
 
-                    if (cacheResponse.ok) {
-                        const cacheResult = await cacheResponse.json();
                     if (cacheResult.cached && cacheResult.candidates) {
                         if (filesToUpload.length > 0) {
                             showImageProcessingStatus(filesToUpload.length);
                             await uploadImages(filesToUpload, defaultState);
-                                filesToUpload.length = 0;
-                            }
-                            // Use cached results
-                        appendImageCandidates(cacheResult.candidates);
-                            cachedCount++;
-                            console.log(`Using cached results for ${fileInfo.name}`);
-                        } else {
-                            // Need to process this file
-                            filesToUpload.push(fileInfo);
+                            filesToUpload.length = 0;
                         }
+                        appendImageCandidates(cacheResult.candidates);
+                        cachedCount++;
+                        console.log(`Using cached results for ${fileInfo.name}`);
                     } else {
-                        // Cache check failed, add to upload list
                         filesToUpload.push(fileInfo);
                     }
                 }
@@ -839,12 +843,9 @@
                     const verifiedCount = extractedAddresses.filter(isLocated).length;
                     showStatus(`Read ${extractedAddresses.length} address candidate(s)${cacheMsg}. ${verifiedCount} of ${extractedAddresses.length} stops have usable locations; review each lookup result before sending.`, verifiedCount === extractedAddresses.length ? 'success' : 'loading', processStatus);
                     
-                    // Save session for recovery
+                    // The current addresses are ready even if the recovery copy is slow.
+                    showStep2();
                     await saveCurrentSession();
-                    
-                    setTimeout(() => {
-                        showStep2();
-                    }, 1500);
                 } else {
                     showStatus('❌ No addresses found in images', 'error', processStatus);
                 }
@@ -1199,16 +1200,11 @@
             for (let offset = 0; offset < targets.length; offset += LOCATION_RESOLVE_BATCH_SIZE) {
                 const batch = targets.slice(offset, offset + LOCATION_RESOLVE_BATCH_SIZE);
                 try {
-                    const response = await apiFetch('/route/resolve', {
+                    const result = await requestRouteJson('/route/resolve', {
                         method: 'POST',
                         headers: { 'Content-Type': 'application/json' },
                         body: JSON.stringify({ candidates: batch.map(target => target.address) })
-                    });
-                    if (!response.ok) {
-                        const problem = await response.json().catch(() => ({}));
-                        throw new Error(problem.error || `HTTP ${response.status}: ${response.statusText}`);
-                    }
-                    const result = await response.json();
+                    }, 115_000, 'Checking street addresses');
                     if (!Array.isArray(result.candidates) || result.candidates.length !== batch.length) {
                         throw new Error('Location lookup returned an incomplete response.');
                     }
@@ -1699,32 +1695,24 @@
             document.getElementById('sessionRecoveryPanel').classList.add('hidden');
         }
         
+        let pendingRecoverySave = Promise.resolve();
+
         async function saveCurrentSession() {
             try {
                 const vin = document.getElementById('vin').value;
                 const defaultState = document.getElementById('defaultState').value;
-                
-                console.log('Saving session with', extractedAddresses.length, 'addresses...');
 
-                const response = await apiFetch('/route/session/save', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({
-                        candidates: extractedAddresses,
-                        imageHashes: imageHashes,
-                        vin: vin,
-                        defaultState: defaultState
-                    })
-                });
-
-                if (response.ok) {
-                    const data = await response.json();
-                    console.log('Session saved successfully:', data);
-                } else {
-                    console.error('Failed to save session, status:', response.status);
-                    const errorText = await response.text();
-                    console.error('Error response:', errorText);
-                }
+                const body = JSON.stringify({ candidates: extractedAddresses, imageHashes, vin, defaultState });
+                // Review can trigger another save before the import's save finishes.
+                // Send the snapshots in the order they were captured.
+                pendingRecoverySave = pendingRecoverySave.then(() =>
+                    requestRouteJson('/route/session/save', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body
+                    }, 20_000, 'Saving the route for recovery')
+                ).catch(error => console.error('Error saving session:', error));
+                await pendingRecoverySave;
             } catch (error) {
                 console.error('Error saving session:', error);
             }

@@ -162,6 +162,11 @@ primary owns native qualification and deployment of release `20260929-parallel-o
 
 The browser preserves the selected image order, calculates each image's SHA-256, and checks the compatible cache before upload. Uncached images use an ordered two-worker pool of single-image requests, so completed images remain reusable when a later image fails. In-flight requests settle before a failed batch can be retried. Successful OCR is persisted before geocoding under an extraction-only cache entry; a retry can reuse it after restart, without advertising it as a completed browser cache hit. Only images with all street destinations resolved become completed cache hits. See [October 4 reliability changes](reliability-2026-10-04.md) and [October 17 changes](address-recovery-2026-10-17.md). Cache identity includes extraction and geocoding versions, default state, and image content; file names remain display metadata. Uncached images are uploaded to the application server.
 
+TeslaRouter bounds the browser's wait for cache checks, uploads, and location
+lookups through the full response body. If an import request times out, the
+import screen shows which step to retry and keeps the selected images. Once addresses are ready,
+the review opens while the app saves its recovery copy.
+
 `AddressOcrService` invokes `ocr/run`, which runs Tesseract, PaddleOCR through RapidOCR, and EasyOCR locally.
 It requires strict consensus JSON with observed per-engine line evidence; plain Tesseract TSV is supported
 only by explicit legacy tests. The container sets `OCR_TESSERACT_EXECUTABLE=/app/ocr/run` and
