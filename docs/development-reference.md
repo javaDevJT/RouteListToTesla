@@ -232,7 +232,10 @@ configuration and candidate qualification harness use eight CPUs and an 8 GiB
 memory limit. OCR uses two Torch/OpenMP/BLAS compute threads while Torch interop
 stays at one. All three engines still run in parallel; preprocessing and quality
 gates are unchanged. Two screenshot jobs may run concurrently; a third immediate
-job receives HTTP 429. The October 4 reliability patch allows a 60-second shared Python engine deadline inside a 75-second Java subprocess deadline; worker cleanup remains bounded and all three engines are required.
+job receives HTTP 429. The shared Python OCR deadline is 72 seconds, including
+image normalization. Java allows 80 seconds for the subprocess so the wrapper
+can terminate and reap workers and return a result. All three engines are
+required.
 
 Use native amd64 hardware for OCR performance qualification. Running this amd64
 image on Apple Silicon uses emulation and does not establish production timings.
@@ -290,7 +293,7 @@ Run decoder tests inside the release image: mount `ocr/` read-only at `/tests`, 
 The EasyOCR detector is bounded to a 1280-pixel longest side and an 800,000-pixel
 working area. It returns boxes in original-image coordinates; Tesseract and
 PaddleOCR retain their existing preprocessing. This leaves memory for Spring
-inside the 8 GiB container. Image input limits remain unchanged. OCR has a 60-second shared engine deadline and a 75-second outer process deadline. Extraction cache version `ocr-consensus-v6` invalidates older
+inside the 8 GiB container. Image input limits remain unchanged. Extraction cache version `ocr-consensus-v6` invalidates older
 readings without deleting saved routes. Bare clock fragments such as `10 PM`
 are excluded by the shared address parser; names such as `10 PM ROAD` remain
 address candidates.
@@ -353,7 +356,9 @@ reason/strategy and attempt counts. Successful rows survive a provider outage.
 Transient retries consume the same request budget and pacing gate; an outage
 does not trigger unit omission or a cascade of spelling queries. HTTP deadlines
 are bounded by remaining stop/batch/request time. The upload controller starts
-an 85-second lookup deadline before OCR, preserving response headroom.
+an 85-second lookup deadline before OCR, preserving response headroom. If OCR
+uses most of that window, remaining address lookups can be deferred for retry
+from the review screen.
 
 Manual sends and eligible new automatic-navigation groups receive fresh server
 validation, including legacy saved coordinates. Current verified metadata and
