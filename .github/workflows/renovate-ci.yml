@@ -1,7 +1,7 @@
 name: Renovate verification
 on:
   push:
-    branches: [chore/renovate-private-runner]
+    branches: [chore/renovate-private-runner, fix/route-import-response-20261202]
   pull_request_target:
     branches: [main]
     types: [opened, synchronize, reopened, ready_for_review]
@@ -20,7 +20,10 @@ jobs:
       github.repository == 'javaDevJT/RouteListToTesla' &&
       ((github.event_name == 'pull_request_target' &&
         github.event.pull_request.head.repo.id == github.event.repository.id) ||
-       (github.event_name == 'push' && github.ref == 'refs/heads/chore/renovate-private-runner'))
+       (github.event_name == 'push' &&
+        (github.ref == 'refs/heads/chore/renovate-private-runner' ||
+         (github.ref == 'refs/heads/fix/route-import-response-20261202' &&
+          github.actor == 'javaDevJT'))))
     runs-on: truenas-routelisttotesla-storage-40g
     timeout-minutes: 40
     steps:
@@ -28,7 +31,7 @@ jobs:
         id: scope
         env:
           IS_DEPENDENCY_UPDATE: ${{ github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.id == 29139614 && startsWith(github.head_ref, 'renovate/') && github.head_ref != 'renovate/configure' }}
-          IS_ONBOARDING: ${{ github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository && (github.head_ref == 'renovate/configure' || github.head_ref == 'chore/renovate-onboarding') }}
+          IS_ONBOARDING: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/chore/renovate-private-runner') || github.event.pull_request.head.repo.full_name == github.repository && (github.head_ref == 'renovate/configure' || github.head_ref == 'chore/renovate-onboarding') }}
         run: |
           echo "deps=$IS_DEPENDENCY_UPDATE" >> "$GITHUB_OUTPUT"
           echo "setup=$IS_ONBOARDING" >> "$GITHUB_OUTPUT"

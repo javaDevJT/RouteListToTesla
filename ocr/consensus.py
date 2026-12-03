@@ -20,9 +20,10 @@ from dataclasses import dataclass
 from pathlib import Path
 
 ENGINES = ("tesseract", "paddleocr", "easyocr")
-# Reserve time under Java's 75-second process deadline for worker cleanup and response generation.
-ENGINE_WORKER_DEADLINE_SECONDS = 60
+# Reserve time under Java's 80-second process deadline for worker cleanup and response generation.
+ENGINE_WORKER_DEADLINE_SECONDS = 72
 ENGINE_WORKER_CLEANUP_SECONDS = 2
+ENGINE_WORKER_REAP_SECONDS = 1
 
 
 class OcrTimeout(Exception):
@@ -328,7 +329,7 @@ def _stop_workers(workers: dict[str, subprocess.Popen]) -> None:
             signal_worker(process, signal.SIGKILL)
         elif process.poll() is None:
             process.kill()
-    reap_deadline = time.monotonic() + 1
+    reap_deadline = time.monotonic() + ENGINE_WORKER_REAP_SECONDS
     for process in workers.values():
         if process.poll() is None:
             with contextlib.suppress(subprocess.TimeoutExpired):

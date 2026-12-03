@@ -12,6 +12,7 @@ from consensus import (
     ENGINES,
     ENGINE_WORKER_CLEANUP_SECONDS,
     ENGINE_WORKER_DEADLINE_SECONDS,
+    ENGINE_WORKER_REAP_SECONDS,
     OcrTimeout,
     _run_engine_worker,
     _run_engine_workers,
@@ -34,9 +35,9 @@ def _process_is_running(pid):
 
 class ParallelEngineTest(unittest.TestCase):
     def test_worker_deadline_keeps_cleanup_reserve_under_java_budget(self):
-        self.assertEqual(60, ENGINE_WORKER_DEADLINE_SECONDS)
-        self.assertEqual(2, ENGINE_WORKER_CLEANUP_SECONDS)
-        self.assertGreater(75, ENGINE_WORKER_DEADLINE_SECONDS + ENGINE_WORKER_CLEANUP_SECONDS)
+        self.assertEqual(72, ENGINE_WORKER_DEADLINE_SECONDS)
+        cleanup_seconds = ENGINE_WORKER_CLEANUP_SECONDS + ENGINE_WORKER_REAP_SECONDS
+        self.assertGreaterEqual(80 - ENGINE_WORKER_DEADLINE_SECONDS - cleanup_seconds, 5)
 
     def test_tesseract_timeout_writes_a_safe_engine_result(self):
         with tempfile.TemporaryDirectory() as directory:

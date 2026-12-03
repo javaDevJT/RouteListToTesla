@@ -51,7 +51,8 @@ public class AddressOcrService {
     static final int MAX_IMAGE_BYTES = 12 * 1024 * 1024;
     static final long MAX_IMAGE_PIXELS = 20_000_000L;
     static final int MAX_TSV_BYTES = 8 * 1024 * 1024;
-    static final Duration PROCESS_TIMEOUT = Duration.ofSeconds(75);
+    // The Python wrapper allows 72 seconds for OCR before terminating and reaping workers.
+    static final Duration PROCESS_TIMEOUT = Duration.ofSeconds(80);
     static final Duration OUTPUT_DRAIN_TIMEOUT = Duration.ofSeconds(1);
     private static final Duration PROCESS_TERMINATION_GRACE = Duration.ofMillis(150);
     private static final long PROCESS_POLL_INTERVAL_MILLIS = 10;
