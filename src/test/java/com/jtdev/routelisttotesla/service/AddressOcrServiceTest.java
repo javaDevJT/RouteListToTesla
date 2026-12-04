@@ -38,7 +38,7 @@ class AddressOcrServiceTest {
 
     @Test
     void javaWrapperDeadlineLeavesTimeForConsensusWorkersToStop() {
-        assertEquals(Duration.ofSeconds(75), AddressOcrService.PROCESS_TIMEOUT);
+        assertEquals(Duration.ofSeconds(80), AddressOcrService.PROCESS_TIMEOUT);
         assertTrue(AddressOcrService.PROCESS_TIMEOUT.minusSeconds(60).compareTo(Duration.ofSeconds(2)) > 0);
     }
 

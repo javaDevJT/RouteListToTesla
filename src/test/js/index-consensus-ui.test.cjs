@@ -20,7 +20,9 @@ const locationCoreSource = [
     extractBetween('function isLocated(address) {', 'function updateLocationResolutionNotice() {')
 ].join('\n');
 
+const routeRequestSource = extractBetween('async function requestRouteJson(', 'function manualCommandHoldStorageKey(');
 const addressUiSource = [
+    routeRequestSource,
     extractBetween('const locationResolutionStates = new WeakMap();', 'const MANUAL_COMMAND_HOLD_PREFIX'),
     extractBetween('function isLocated(address) {', 'function populateAddressList() {'),
     extractBetween('function createAddressItem(address, index) {', 'function formatNormalizedAddress('),
@@ -29,18 +31,19 @@ const addressUiSource = [
 ].join('\n');
 
 const locationUiSource = [
+    routeRequestSource,
     extractBetween('const locationResolutionStates = new WeakMap();', 'const MANUAL_COMMAND_HOLD_PREFIX'),
     extractBetween('function isLocated(address) {', 'function populateAddressList() {'),
     extractBetween('function updateAddress(index, newText) {', 'function removeAddress(')
 ].join('\n');
 
 test('upload errors show the server reason and retain the selected files for retry', async () => {
-    const source = extractBetween('const IMAGE_UPLOAD_CONCURRENCY = 2;', 'async function uploadImages(')
+    const source = routeRequestSource + extractBetween('const IMAGE_UPLOAD_CONCURRENCY = 2;', 'async function uploadImages(')
         + extractBetween('async function uploadImages(', '// File input handler');
     for (const problem of [{ error: 'Geocoding service is unavailable' }, null]) {
         const addresses = [];
         const context = vm.createContext({
-            FormData: class { append() {} },
+            AbortSignal, FormData: class { append() {} },
             extractedAddresses: addresses,
             apiFetch: async () => ({
                 ok: false, status: 503, statusText: 'Service Unavailable',
@@ -63,9 +66,9 @@ test('image uploads stay at two in flight and apply out-of-order responses in se
         append(name, value, filename) { if (name === 'images') this.names.push(filename); }
     }
     const deferred = new Map();
-    const source = extractBetween('function appendImageCandidates(', '// File input handler');
+    const source = routeRequestSource + extractBetween('function appendImageCandidates(', '// File input handler');
     const context = vm.createContext({
-        FormData, extractedAddresses: addresses,
+        AbortSignal, FormData, extractedAddresses: addresses,
         apiFetch: (url, options) => {
             const name = options.body.names[0];
             sent.push(name);
@@ -197,6 +200,7 @@ class FakeElement {
 }
 
 const uploadUiSource = [
+    routeRequestSource,
     extractBetween('let uploadBusy = false;', 'const MANUAL_COMMAND_HOLD_PREFIX'),
     extractBetween('const uploadForm = document.getElementById', '// SHA-256 of file bytes'),
     extractBetween('function renderSelectedFiles() {', 'function moveSelectedFile('),
@@ -208,7 +212,7 @@ const uploadUiSource = [
     extractBetween("uploadForm.addEventListener('submit', async function(e) {", 'function populateAddressList() {')
 ].join('\n');
 
-function createUploadHarness(apiFetch) {
+function createUploadHarness(apiFetch, overrides = {}) {
     const elements = Object.fromEntries([
         'uploadForm', 'processBtn', 'sendBtn', 'processStatus', 'sendStatus', 'images',
         'fileList', 'step1', 'step2', 'addressGroups', 'vin', 'defaultState'
@@ -222,6 +226,7 @@ function createUploadHarness(apiFetch) {
     filePicker.className = 'file-input';
     const statuses = [];
     const context = vm.createContext({
+        AbortSignal,
         FormData: class {
             constructor() { this.entries = []; }
             append(...args) { this.entries.push(args); }
@@ -237,7 +242,8 @@ function createUploadHarness(apiFetch) {
         updateManualCommandHoldControls: () => {},
         populateAddressList: () => {},
         saveCurrentSession: () => {},
-        setTimeout: () => 0
+        setTimeout: () => 0,
+        ...overrides
     });
     new vm.Script(uploadUiSource + `
         globalThis.configureUpload = files => {
@@ -256,12 +262,97 @@ function createUploadHarness(apiFetch) {
     return { context, elements, filePicker, statuses };
 }
 
+test('screenshot import reports a stalled response body and makes retry available', async () => {
+    const uploadDeadline = new AbortController();
+    let readingBody = false;
+    const harness = createUploadHarness(async (url, options) => {
+        if (url === '/route/cache/check') return { ok: true, json: async () => ({ cached: false }) };
+        return { ok: true, json: () => {
+            readingBody = true;
+            return new Promise((resolve, reject) => {
+                options.signal?.addEventListener('abort', () => reject(options.signal.reason), { once: true });
+                // Let the old, unbounded implementation fail the assertion without hanging the test.
+                if (!options.signal) setImmediate(() => reject(new Error('No deadline attached')));
+            });
+        } };
+    }, { AbortSignal: { timeout: () => uploadDeadline.signal } });
+    harness.context.configureUpload([{ file: {}, hash: 'photo-hash', name: 'photo.jpg' }]);
+    const pending = harness.context.uploadUi.submit({ preventDefault() {} });
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(readingBody, true);
+    uploadDeadline.abort();
+    await pending;
+    assert.match(harness.statuses.at(-1).message, /Screenshot processing timed out/);
+    assert.equal(harness.context.uploadUi.isBusy(), false);
+    assert.equal(harness.context.uploadUi.selectedFiles().length, 1);
+});
+
+test('ready addresses open for review while the recovery save is pending', async () => {
+    let finishSaving;
+    const saving = new Promise(resolve => { finishSaving = resolve; });
+    const harness = createUploadHarness(async () => ({
+        ok: true,
+        json: async () => ({ cached: true, candidates: [candidate()] })
+    }), { saveCurrentSession: () => saving, setTimeout: callback => callback() });
+    harness.elements.step2.classList.add('hidden');
+    harness.context.configureUpload([{ file: {}, hash: 'photo-hash', name: 'photo.jpg' }]);
+    const pending = harness.context.uploadUi.submit({ preventDefault() {} });
+    await new Promise(resolve => setImmediate(resolve));
+    const reviewOpenedWhileSaving = !harness.elements.step2.classList.contains('hidden');
+    finishSaving();
+    await pending;
+    assert.equal(reviewOpenedWhileSaving, true);
+});
+
+test('a sign-in redirect during the cache check stops the import with a clear message', async () => {
+    const requests = [];
+    const harness = createUploadHarness(async url => {
+        requests.push(url);
+        return { ok: true, redirected: true, json: async () => assert.fail('TAP sign-in is not route JSON') };
+    });
+    harness.context.configureUpload([{ file: {}, hash: 'photo-hash', name: 'photo.jpg' }]);
+    await harness.context.uploadUi.submit({ preventDefault() {} });
+    assert.deepEqual(requests, ['/route/cache/check']);
+    assert.match(harness.statuses.at(-1).message, /Sign in with TAP again/);
+    assert.equal(harness.context.uploadUi.isBusy(), false);
+});
+
+test('a later recovery save waits for the initial import snapshot', async () => {
+    const snapshots = [];
+    let finishInitialSave;
+    const initialSave = new Promise(resolve => { finishInitialSave = resolve; });
+    const ok = { ok: true, json: async () => ({ saved: true }) };
+    const context = vm.createContext({
+        AbortSignal,
+        document: { getElementById: () => ({ value: '' }) },
+        extractedAddresses: [{ text: 'Original' }],
+        imageHashes: [],
+        apiFetch: (url, options) => {
+            assert.equal(url, '/route/session/save');
+            snapshots.push(JSON.parse(options.body).candidates[0].text);
+            return snapshots.length === 1 ? initialSave : Promise.resolve(ok);
+        }
+    });
+    new vm.Script(routeRequestSource
+        + extractBetween('let pendingRecoverySave = Promise.resolve();', '//                           AUTO-NAVIGATION FUNCTIONS')
+        + '\nglobalThis.save = saveCurrentSession;').runInContext(context);
+    const first = context.save();
+    context.extractedAddresses[0].text = 'Edited';
+    const second = context.save();
+    await new Promise(resolve => setImmediate(resolve));
+    assert.deepEqual(snapshots, ['Original']);
+    finishInitialSave(ok);
+    await Promise.all([first, second]);
+    assert.deepEqual(snapshots, ['Original', 'Edited']);
+});
+
 function loadUi(source, globals) {
     const baseDocument = {
         createElement: tagName => new FakeElement(tagName),
         getElementById: () => new FakeElement('div')
     };
     const context = vm.createContext({
+        AbortSignal,
         ...globals,
         document: { ...baseDocument, ...(globals.document || {}) },
         populateAddressList: globals.populateAddressList || (() => {})
@@ -1269,6 +1360,7 @@ test(`restoring a session re-resolves ${savedState} before saving current-policy
     let resolveCalls = 0;
     const elements = { vin: new FakeElement('select'), defaultState: new FakeElement('select') };
     const context = vm.createContext({
+        AbortSignal,
         ...({ extractedAddresses: [], imageHashes: [], currentVin: '', autoNavSessionId: null }),
         document: { getElementById: id => elements[id] || new FakeElement('div') },
         fetch: async url => {

@@ -5,7 +5,8 @@ on:
     - cron: '22 0 * * *'
       timezone: America/Detroit
   push:
-    branches: [main]
+    # Run the existing checks from the owner's branch while public PR-target events are blocked.
+    branches: [main, fix/route-import-response-20261202]
   pull_request_target:
     branches: [main]
   workflow_dispatch:
@@ -20,7 +21,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: ghcr-main
+  group: ${{ github.event_name == 'push' && github.ref_name != 'main' && format('ghcr-verify-{0}', github.ref_name) || 'ghcr-main' }}
   cancel-in-progress: false
 
 env:
@@ -29,14 +30,18 @@ jobs:
   verify:
     name: Verify and scan image (pull request)
     if: >-
-      github.event_name == 'pull_request_target' &&
-      github.event.pull_request.head.repo.full_name == github.repository &&
-      (github.actor == 'javaDevJT' ||
-      (github.actor == 'quarterback-ci[bot]' &&
-      github.event.pull_request.user.id == 341165314) ||
-      (github.actor == 'dependabot[bot]' &&
-      github.event.pull_request.user.login == 'dependabot[bot]' &&
-      github.event.pull_request.user.id == 49699333))
+      (github.event_name == 'push' &&
+       github.repository == 'javaDevJT/RouteListToTesla' &&
+       github.ref == 'refs/heads/fix/route-import-response-20261202' &&
+       github.actor == 'javaDevJT') ||
+      (github.event_name == 'pull_request_target' &&
+       github.event.pull_request.head.repo.full_name == github.repository &&
+       (github.actor == 'javaDevJT' ||
+        (github.actor == 'quarterback-ci[bot]' &&
+         github.event.pull_request.user.id == 341165314) ||
+        (github.actor == 'dependabot[bot]' &&
+         github.event.pull_request.user.login == 'dependabot[bot]' &&
+         github.event.pull_request.user.id == 49699333)))
     runs-on: truenas-routelisttotesla-storage-40g
     timeout-minutes: 90
     permissions:
@@ -44,11 +49,11 @@ jobs:
     steps:
       - name: Start BuildKit storage collection
         run: ci-storage-efficiency start
-      - name: Check out pull request source
+      - name: Check out candidate source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
-          ref: ${{ github.event.pull_request.head.sha }}
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
       - name: Scan source for secrets with Gitleaks
         uses: ./.github/actions/gitleaks
@@ -58,7 +63,10 @@ jobs:
           node --test tests/ci/portable-build-receipt.test.mjs
           python3 -B tests/ci/container-security-revision.test.py
       - name: Log in to Docker Hub
-        if: github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login != 'dependabot[bot]'
+        if: >-
+          github.event_name == 'push' ||
+          (github.event.pull_request.head.repo.full_name == github.repository &&
+           github.event.pull_request.user.login != 'dependabot[bot]')
         uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f # v4.6.0
         with:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
@@ -97,8 +105,8 @@ jobs:
           no-cache-filters: runtime-base,ocr-build,runtime
           push: false
           build-args: |
-            VCS_REF=${{ github.event.pull_request.head.sha }}
-            QB_SOURCE_COMMIT=${{ github.event.pull_request.head.sha }}
+            VCS_REF=${{ github.event.pull_request.head.sha || github.sha }}
+            QB_SOURCE_COMMIT=${{ github.event.pull_request.head.sha || github.sha }}
           tags: ${{ steps.container_security_1.outputs.repository }}
       - name: Generate SBOM and enforce High/Critical vulnerability gate
         id: container_scan_1
@@ -250,7 +258,7 @@ jobs:
   cleanup-artifacts:
     name: Remove transient build artifacts
     needs: ["publish"]
-    if: ${{ always() && github.event_name != 'pull_request_target' }}
+    if: ${{ always() && github.event_name != 'pull_request_target' && github.ref == 'refs/heads/main' }}
     runs-on: truenas-routelisttotesla-storage-8g
     timeout-minutes: 10
     permissions:
