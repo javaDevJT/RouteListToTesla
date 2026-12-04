@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
 ARG JAVA_BUILD_IMAGE=eclipse-temurin:25-jdk-noble@sha256:847485bed395e7159821278f62e75615f5ecb3b963d81f39c0cb768af7d96215
-ARG RUNTIME_IMAGE=ubuntu:26.04@sha256:da6fc2be547864451aa253836dd926da33623312df4a9a243e35dc877c378a78
+ARG RUNTIME_IMAGE=ubuntu:26.04@sha256:d66b366dac61b575bee2aef07e9c26e8070096fbe84a3d4d3eb0da069b5d76db
 
 FROM ${JAVA_BUILD_IMAGE} AS java-base
 
@@ -56,10 +56,14 @@ FROM ubuntu-base AS opencv-build
 RUN apt-get --error-on=any update && apt-get install -y --no-install-recommends \
     build-essential python3-dev python3-venv \
     && rm -rf /var/lib/apt/lists/*
+COPY ocr/opencv-build-constraints.txt /tmp/opencv-build-constraints.txt
+# Ubuntu's bundled pip predates --build-constraint.
 RUN python3 -m venv /opt/opencv-build \
+    && /opt/opencv-build/bin/pip install --no-cache-dir pip==26.2.2 \
     && CMAKE_ARGS="-DWITH_FFMPEG=OFF -DVIDEOIO_ENABLE_PLUGINS=OFF -DWITH_GSTREAMER=OFF -DWITH_V4L=OFF -DWITH_QT=OFF -DWITH_GTK=OFF -DWITH_OPENGL=OFF -DBUILD_EXAMPLES=OFF" \
          CMAKE_BUILD_PARALLEL_LEVEL=4 \
        /opt/opencv-build/bin/pip wheel --no-cache-dir --no-deps \
+         --build-constraint /tmp/opencv-build-constraints.txt \
          --no-binary=opencv-python,opencv-python-headless \
          --wheel-dir=/opencv-wheelhouse \
          opencv-python==5.0.0.93 opencv-python-headless==5.0.0.93
