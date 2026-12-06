@@ -13,7 +13,7 @@ env:
 jobs:
   verify:
     name: Verify and scan image (pull request)
-    if: github.repository == 'javaDevJT/RouteListToTesla' && github.actor == github.repository_owner
+    if: github.repository == 'javaDevJT/RouteListToTesla' && github.actor == github.repository_owner && !github.event.created
     runs-on: truenas-routelisttotesla-storage-40g
     timeout-minutes: 90
     permissions:
