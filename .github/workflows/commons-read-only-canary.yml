@@ -67,7 +67,6 @@ jobs:
         with:
           outputs: ${{ steps.container_security_1.outputs.exporter }}
           cache-from: type=local,src=${{ steps.ci_disk_cache_1.outputs.from }}
-          cache-to: ${{ steps.ci_disk_cache_1.outputs.to && format('type=local,dest={0},mode=max,ignore-error=true', steps.ci_disk_cache_1.outputs.to) || '' }}
           context: .
           platforms: linux/amd64
           no-cache-filters: runtime-base,ocr-build,runtime
