@@ -56,7 +56,12 @@ jobs:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
       - name: Scan source for secrets with Gitleaks
-        uses: ./.github/actions/gitleaks
+        uses: javaDevJT/actions-commons/actions/gitleaks@main
+        with:
+          source_path: .
+          report_path: ${{ runner.temp }}/gitleaks-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.job }}.json
+          policy_profile: website-snapshot
+          findings_gate: step
       - name: Test receipt and scan provenance
         run: |
           node -e "if (Number(process.versions.node.split('.')[0]) < 20) process.exit(1)"
@@ -93,7 +98,7 @@ jobs:
         run: bash .github/actions/container-security/container-security.sh prepare
       - name: Build and test pull request image
         id: container_build_1
-        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        uses: javaDevJT/actions-commons/actions/build-image@main
         env:
           DOCKER_BUILD_RECORD_RETENTION_DAYS: "1"
         with:
@@ -110,12 +115,15 @@ jobs:
           tags: ${{ steps.container_security_1.outputs.repository }}
       - name: Generate SBOM and enforce High/Critical vulnerability gate
         id: container_scan_1
-        uses: ./.github/actions/container-security
+        uses: javaDevJT/actions-commons/actions/container-security@main
         with:
+          phase: scan
+          profile: anchore-syft-0.24.3-grype-7.4.2-upload-7.0.1
           image: oci-archive:${{ steps.container_security_1.outputs.archive }}
           platforms: linux/amd64
           report-directory: ${{ runner.temp }}/container-security/build-1
           artifact-name: container-security-${{ github.job }}-build-1
+          revision: ${{ github.event_name == 'pull_request_target' && github.event.pull_request.head.sha || github.sha }}
       - name: Finish BuildKit storage collection
         if: always()
         run: ci-storage-efficiency finish
@@ -137,7 +145,12 @@ jobs:
           persist-credentials: false
 
       - name: Scan source for secrets with Gitleaks
-        uses: ./.github/actions/gitleaks
+        uses: javaDevJT/actions-commons/actions/gitleaks@main
+        with:
+          source_path: .
+          report_path: ${{ runner.temp }}/gitleaks-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.job }}.json
+          policy_profile: website-snapshot
+          findings_gate: step
       - name: Test receipt and scan provenance
         run: |
           node -e "if (Number(process.versions.node.split('.')[0]) < 20) process.exit(1)"
@@ -181,7 +194,7 @@ jobs:
         run: bash .github/actions/container-security/container-security.sh prepare
       - name: Build, test, and publish
         id: container_build_1
-        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        uses: javaDevJT/actions-commons/actions/build-image@main
         env:
           DOCKER_BUILD_RECORD_RETENTION_DAYS: "1"
         with:
@@ -200,12 +213,15 @@ jobs:
           tags: ${{ steps.container_security_1.outputs.repository }}
       - name: Generate SBOM and enforce High/Critical vulnerability gate
         if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.bypass_security_scan) }}
-        uses: ./.github/actions/container-security
+        uses: javaDevJT/actions-commons/actions/container-security@main
         with:
+          phase: scan
+          profile: anchore-syft-0.24.3-grype-7.4.2-upload-7.0.1
           image: registry:${{ steps.container_security_1.outputs.repository }}@${{ steps.container_build_1.outputs.digest }}
           platforms: "linux/amd64"
           report-directory: ${{ runner.temp }}/container-security/build-1
           artifact-name: container-security-${{ github.job }}-${{ strategy.job-index || 0 }}-build-1
+          revision: ${{ github.event_name == 'pull_request_target' && github.event.pull_request.head.sha || github.sha }}
       - name: Finish and enforce BuildKit storage usage
         if: always()
         run: ci-storage-efficiency finish

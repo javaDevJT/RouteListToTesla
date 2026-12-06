@@ -1,0 +1,92 @@
+name: Read-only Commons candidate canary
+
+on:
+  push:
+    branches: [ci/actions-commons-build-scan]
+
+permissions:
+  contents: read
+
+env:
+  DOCKER_BUILD_RECORD_UPLOAD: "false"
+
+jobs:
+  verify:
+    name: Verify and scan image (pull request)
+    if: github.repository == 'javaDevJT/RouteListToTesla' && github.actor == github.repository_owner
+    runs-on: truenas-routelisttotesla-storage-40g
+    timeout-minutes: 90
+    permissions:
+      contents: read
+    steps:
+      - name: Start BuildKit storage collection
+        run: ci-storage-efficiency start
+      - name: Check out candidate source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Scan source for secrets with Gitleaks
+        uses: javaDevJT/actions-commons/actions/gitleaks@main
+        with:
+          source_path: .
+          report_path: ${{ runner.temp }}/gitleaks-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.job }}.json
+          policy_profile: website-snapshot
+          findings_gate: step
+      - name: Test receipt and scan provenance
+        run: |
+          node -e "if (Number(process.versions.node.split('.')[0]) < 20) process.exit(1)"
+          node --test tests/ci/portable-build-receipt.test.mjs
+          python3 -B tests/ci/container-security-revision.test.py
+      - name: Set up private BuildKit
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        with:
+          cache-binary: false
+          driver: remote
+          endpoint: tcp://buildkit:1234
+          driver-opts: |
+            cacert=/run/buildkit/tls/ca.pem
+            cert=/run/buildkit/tls/client.pem
+            key=/run/buildkit/tls/client.key
+      - name: Prepare disk build cache
+        id: ci_disk_cache_1
+        run: ci-cache "routelisttotesla-linux-amd64"
+      - name: Prepare immutable scan artifact
+        id: container_security_1
+        shell: bash
+        env:
+          SECURITY_PUBLISH: "false"
+          SECURITY_REPORT_DIRECTORY: ${{ runner.temp }}/container-security/build-1
+        run: bash .github/actions/container-security/container-security.sh prepare
+      - name: Build and test pull request image
+        id: container_build_1
+        uses: javaDevJT/actions-commons/actions/build-image@main
+        env:
+          DOCKER_BUILD_RECORD_RETENTION_DAYS: "1"
+        with:
+          outputs: ${{ steps.container_security_1.outputs.exporter }}
+          cache-from: type=local,src=${{ steps.ci_disk_cache_1.outputs.from }}
+          cache-to: ${{ steps.ci_disk_cache_1.outputs.to && format('type=local,dest={0},mode=max,ignore-error=true', steps.ci_disk_cache_1.outputs.to) || '' }}
+          context: .
+          platforms: linux/amd64
+          no-cache-filters: runtime-base,ocr-build,runtime
+          push: false
+          build-args: |
+            VCS_REF=${{ github.event.pull_request.head.sha || github.sha }}
+            QB_SOURCE_COMMIT=${{ github.event.pull_request.head.sha || github.sha }}
+          tags: ${{ steps.container_security_1.outputs.repository }}
+      - name: Generate SBOM and enforce High/Critical vulnerability gate
+        id: container_scan_1
+        uses: javaDevJT/actions-commons/actions/container-security@main
+        with:
+          phase: scan
+          profile: anchore-syft-0.24.3-grype-7.4.2-upload-7.0.1
+          image: oci-archive:${{ steps.container_security_1.outputs.archive }}
+          platforms: linux/amd64
+          report-directory: ${{ runner.temp }}/container-security/build-1
+          artifact-name: container-security-${{ github.job }}-build-1
+          revision: ${{ github.event_name == 'pull_request_target' && github.event.pull_request.head.sha || github.sha }}
+      - name: Finish BuildKit storage collection
+        if: always()
+        run: ci-storage-efficiency finish
