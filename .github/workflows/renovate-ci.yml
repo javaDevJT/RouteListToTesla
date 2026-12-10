@@ -46,7 +46,12 @@ jobs:
           persist-credentials: false
       - name: Scan source for secrets with Gitleaks
         if: steps.scope.outputs.deps == 'true' || steps.scope.outputs.setup == 'true'
-        uses: ./.github/actions/gitleaks
+        uses: javaDevJT/actions-commons/actions/gitleaks@main
+        with:
+          source_path: .
+          report_path: ${{ runner.temp }}/gitleaks-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.job }}.json
+          policy_profile: website-snapshot
+          findings_gate: step
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         if: steps.scope.outputs.setup == 'true'
         with:
