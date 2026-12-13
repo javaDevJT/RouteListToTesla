@@ -4,7 +4,7 @@ Objective: build this repository on the owner's private runner and publish the
 container to GHCR on every push to `main`. GitHub stores workflows under
 `.github/workflows/`. This publishing workflow does not deploy to TrueNAS.
 
-The workflow currently uses `truenas-routelisttotesla-storage-40g`, the
+The workflow currently uses `truenas-routelisttotesla-storage-64g`, the
 repository-specific private runner class. Each job gets an
 ephemeral runner and a private remote BuildKit instance at `tcp://buildkit:1234`,
 authenticated with its mounted per-job TLS certificates. Builds target native

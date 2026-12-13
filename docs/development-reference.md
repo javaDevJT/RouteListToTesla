@@ -217,7 +217,7 @@ field and ISO date formats. Run from the repository root:
 ./mvnw spring-boot:run
 ```
 
-Image publication currently uses the private `truenas-routelisttotesla-storage-40g`
+Image verification and publication use the private `truenas-routelisttotesla-storage-64g`
 runner class and its disk build cache. The label describes runner storage;
 application CPU and memory are configured separately. The workflow is the source
 of truth for current runner selection and cache behavior.
