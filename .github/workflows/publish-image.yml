@@ -21,7 +21,10 @@ permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.event_name == 'push' && github.ref_name != 'main' && format('ghcr-verify-{0}', github.ref_name) || 'ghcr-main' }}
+  group: >-
+    ${{ github.event_name == 'pull_request_target' && format('ghcr-verify-pr-{0}', github.event.pull_request.number) ||
+        github.event_name == 'push' && github.ref_name != 'main' && format('ghcr-verify-{0}', github.ref_name) ||
+        'ghcr-main' }}
   cancel-in-progress: false
 
 env:
