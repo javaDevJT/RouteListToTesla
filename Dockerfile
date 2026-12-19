@@ -1,5 +1,5 @@
 # syntax=docker/dockerfile:1
-ARG JAVA_BUILD_IMAGE=eclipse-temurin:25-jdk-noble@sha256:847485bed395e7159821278f62e75615f5ecb3b963d81f39c0cb768af7d96215
+ARG JAVA_BUILD_IMAGE=eclipse-temurin:25-jdk-noble@sha256:0538ad255ad3893e3598b0b46f0314ae258481d483428c28f0ec3743602ac210
 ARG RUNTIME_IMAGE=ubuntu:26.04@sha256:d66b366dac61b575bee2aef07e9c26e8070096fbe84a3d4d3eb0da069b5d76db
 
 FROM ${JAVA_BUILD_IMAGE} AS java-base
