@@ -2,7 +2,7 @@
 # PyTorch CPU wheels come from the official PyTorch CPU index.
 --index-url https://pypi.org/simple
 --extra-index-url https://download.pytorch.org/whl/cpu
-antlr4-python3-runtime==4.9.3
+antlr4-python3-runtime==4.13.2
 certifi==2026.10.19
 charset-normalizer==3.5.3
 colorlog==6.12.0
