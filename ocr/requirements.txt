@@ -28,7 +28,7 @@ pillow==13.0.0
 pillow-heif==1.9.0
 protobuf==7.37.1
 pyclipper==1.4.0
-python-bidi==0.6.12
+python-bidi==0.7.0
 PyYAML==6.0.5
 rapidocr==3.9.2
 requests==2.34.2
